@@ -93,9 +93,11 @@ final class FirmwareDownload {
     }
 
     static String rootKey(String productType, String build) throws IOException {
-        if (!"iPhone4,1".equals(productType)
-                || !("10B329".equals(build) || "13G37".equals(build))
-                && !("iPhone3,1".equals(productType) && "10A403".equals(build))) {
+        boolean supportedIPhone4S = "iPhone4,1".equals(productType)
+                && ("10B329".equals(build) || "13G37".equals(build));
+        boolean supportedLegacyIPhone4 = "iPhone3,1".equals(productType)
+                && "10A403".equals(build);
+        if (!supportedIPhone4S && !supportedLegacyIPhone4) {
             throw new IOException("Unsupported firmware key profile: " + productType + " / " + build);
         }
         String endpoint = KEY_SERVICE + productType + "/" + build;
