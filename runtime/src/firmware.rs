@@ -17,7 +17,10 @@ use std::rc::Rc;
 
 const SYSTEM_VERSION: &str = "/System/Library/CoreServices/SystemVersion.plist";
 const CACHE_PATH: &str = "/System/Library/Caches/com.apple.dyld/dyld_shared_cache_armv7";
-const BOARD_PROFILE: &str = "/System/Library/CoreServices/SpringBoard.app/N90AP.plist";
+const BOARD_PROFILES: &[&str] = &[
+    "/System/Library/CoreServices/SpringBoard.app/N94AP.plist",
+    "/System/Library/CoreServices/SpringBoard.app/N90AP.plist",
+];
 pub(crate) const CAPABILITIES: &[u8] = b"GSCapabilities";
 
 #[derive(Clone)]
@@ -145,9 +148,10 @@ impl Firmware {
             match (value("ProductVersion"), value("ProductBuildVersion")) {
                 (Some("5.0"), Some("9A334")) => (0x40000000, b"9A334\0", b"11.0.0\0"),
                 (Some("6.0"), Some("10A403")) => (0xffff1000, b"10A403\0", b"13.0.0\0"),
+                (Some("6.1.3"), Some("10B329")) => (0xffff1000, b"10B329\0", b"13.0.0\0"),
                 _ => {
                     return Err(io::Error::other(
-                        "expected iPhone3,1 firmware 5.0 (9A334) or 6.0 (10A403)",
+                        "expected a supported iOS 5.0 (9A334), 6.0 (10A403), or 6.1.3 (10B329) firmware",
                     ))
                 }
             };
@@ -579,8 +583,14 @@ impl Firmware {
     }
 
     pub(crate) fn board_capabilities(&self) -> io::Result<Vec<u8>> {
-        let board = plist::Value::from_file(self.resolve(Path::new(BOARD_PROFILE))?)
-            .map_err(io::Error::other)?;
+        let profile = BOARD_PROFILES
+            .iter()
+            .find_map(|path| self.resolve(Path::new(path)).ok())
+            .ok_or_else(|| io::Error::new(
+                io::ErrorKind::NotFound,
+                "iPhone 4S or iPhone 4 board profile is missing",
+            ))?;
+        let board = plist::Value::from_file(profile).map_err(io::Error::other)?;
         let mut capabilities = board
             .as_dictionary()
             .and_then(|board| board.get("capabilities"))
@@ -975,15 +985,18 @@ impl Firmware {
             };
             hash.update(&bytes[..count]);
         }
-        if self.commpage != 0xffff1000
-            || !crate::hash::matches_hex(
-                &hash.finalize(),
-                "8f673493487f9964e0327cea51756c04e2780a7ee3616c09448d46dc04abdf74",
-            )
-        {
+        let digest = hash.finalize();
+        let supported_cache = crate::hash::matches_hex(
+            &digest,
+            "8f673493487f9964e0327cea51756c04e2780a7ee3616c09448d46dc04abdf74",
+        ) || (self.build == b"10B329\0" && crate::hash::matches_hex(
+            &digest,
+            "2dd2dbfb451e89092d31b53936edc38acd5d19e010b9c9903e3403fec77b9472",
+        ));
+        if self.commpage != 0xffff1000 || !supported_cache {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "the window server requires the iPhone3,1 10A403 ARMv7 cache",
+                "the window server requires a verified iOS 6 ARMv7 shared cache",
             ));
         }
         // Apps launched by SpringBoard share the verified firmware. Keep the same file open
