@@ -21,7 +21,7 @@ import javax.net.ssl.HttpsURLConnection;
 final class FirmwareDownload {
     static final Uri SOURCE = Uri.parse("https://secure-appldnld.apple.com/iOS6/Restore/"
         + "041-7175.20120919.wvv7Y/iPhone3,1_6.0_10A403_Restore.ipsw");
-    private static final String KEY_SERVICE = "https://api.ipsw.me/v4/keys/ipsw/iPhone3,1/10A403";
+    private static final String KEY_SERVICE = "https://api.ipsw.me/v4/keys/ipsw/";
     private static final String ID_KEY = "firmwareDownloadId";
     static final long SIZE = 930_637_985;
     static final long REQUIRED_SPACE = 3_200_000_000L;
@@ -89,7 +89,17 @@ final class FirmwareDownload {
     }
 
     static String rootKey() throws IOException {
-        HttpsURLConnection connection = (HttpsURLConnection) new URL(KEY_SERVICE).openConnection();
+        return rootKey("iPhone3,1", "10A403");
+    }
+
+    static String rootKey(String productType, String build) throws IOException {
+        if (!"iPhone4,1".equals(productType)
+                || !("10B329".equals(build) || "13G37".equals(build))
+                && !("iPhone3,1".equals(productType) && "10A403".equals(build))) {
+            throw new IOException("Unsupported firmware key profile: " + productType + " / " + build);
+        }
+        String endpoint = KEY_SERVICE + productType + "/" + build;
+        HttpsURLConnection connection = (HttpsURLConnection) new URL(endpoint).openConnection();
         connection.setConnectTimeout(15_000);
         connection.setReadTimeout(15_000);
         connection.setRequestProperty("Accept", "application/json");
