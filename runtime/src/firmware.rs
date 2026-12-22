@@ -149,6 +149,11 @@ impl Firmware {
                 (Some("5.0"), Some("9A334")) => (0x40000000, b"9A334\0", b"11.0.0\0"),
                 (Some("6.0"), Some("10A403")) => (0xffff1000, b"10A403\0", b"13.0.0\0"),
                 (Some("6.1.3"), Some("10B329")) => (0xffff1000, b"10B329\0", b"13.0.0\0"),
+                (Some("9.3.6"), Some("13G37")) => {
+                    return Err(io::Error::other(
+                        "iOS 9.3.6 (13G37) is recognized, but the iOS 9 runtime has not been ported yet",
+                    ))
+                }
                 _ => {
                     return Err(io::Error::other(
                         "expected a supported iOS 5.0 (9A334), 6.0 (10A403), or 6.1.3 (10B329) firmware",
