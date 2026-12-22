@@ -9,12 +9,26 @@ use std::fs::{self, File};
 use std::io::{self, BufReader, Read, Seek, Write};
 use std::path::Path;
 
-const IPSW_SIZE: u64 = 930_637_985;
+const MAX_IPSW_SIZE: u64 = 2 * 1024 * 1024 * 1024;
 const WRONG_SIZE: DamagedDownload =
-    DamagedDownload("expected the 930637985-byte iPhone3,1 (10A403) restore IPSW");
-const IPSW_SHA1: [u8; 20] = [
-    0x45, 0x53, 0x07, 0x7c, 0x61, 0xfd, 0x9c, 0x48, 0x7c, 0x90, 0x6e, 0xe4, 0x19, 0xd2, 0x15, 0x9f,
-    0x80, 0x7a, 0x00, 0xfb,
+    DamagedDownload("expected a supported iPhone restore IPSW (iOS 6.0, 6.1.3, or 9.3.6)");
+
+const SUPPORTED_IPSW_SHA1: [[u8; 20]; 3] = [
+    // iPhone3,1 iOS 6.0 (10A403), retained for existing installations.
+    [
+        0x45, 0x53, 0x07, 0x7c, 0x61, 0xfd, 0x9c, 0x48, 0x7c, 0x90, 0x6e, 0xe4, 0x19, 0xd2, 0x15, 0x9f,
+        0x80, 0x7a, 0x00, 0xfb,
+    ],
+    // iPhone4,1 iOS 6.1.3 (10B329).
+    [
+        0x7a, 0x62, 0xee, 0x60, 0xb5, 0x74, 0x30, 0x1a, 0x6a, 0xaf, 0xc4, 0x8d, 0xcc, 0x9c, 0xcc, 0xf0,
+        0x89, 0x4f, 0xfb, 0x27,
+    ],
+    // iPhone4,1 iOS 9.3.6 (13G37). Import/inspection only until the iOS 9 runtime is ported.
+    [
+        0x6c, 0xcd, 0xdb, 0xfd, 0xf4, 0xa0, 0xd6, 0x74, 0x79, 0x24, 0x25, 0x2d, 0x37, 0x9a, 0xd6, 0xd5,
+        0x2f, 0x7d, 0x4e, 0xa8,
+    ],
 ];
 
 #[derive(Clone, Copy)]
@@ -76,8 +90,8 @@ pub(crate) fn install_file(
     if source.rewind().is_err() {
         // Document providers may supply a pipe instead of a seekable local file.
         let mut copy = tempfile::tempfile_in(scratch)?;
-        let length = io::copy(&mut source.take(IPSW_SIZE + 1), &mut copy)?;
-        if length != IPSW_SIZE {
+        let length = io::copy(&mut source.take(MAX_IPSW_SIZE + 1), &mut copy)?;
+        if length == 0 || length > MAX_IPSW_SIZE {
             return Err(invalid(WRONG_SIZE));
         }
         copy.rewind()?;
@@ -103,7 +117,8 @@ pub(crate) fn install_file(
 }
 
 fn verify(source: &mut BufReader<File>, mut progress: impl FnMut(u64, u64)) -> io::Result<()> {
-    if source.get_ref().metadata()?.len() != IPSW_SIZE {
+    let total = source.get_ref().metadata()?.len();
+    if total == 0 || total > MAX_IPSW_SIZE {
         return Err(invalid(WRONG_SIZE));
     }
     let mut digest = Sha1::new();
@@ -116,11 +131,12 @@ fn verify(source: &mut BufReader<File>, mut progress: impl FnMut(u64, u64)) -> i
         }
         digest.update(&buffer[..count]);
         done += count as u64;
-        progress(done, IPSW_SIZE);
+        progress(done, total);
     }
-    if digest.finalize()[..] != IPSW_SHA1 {
+    let actual = digest.finalize();
+    if !SUPPORTED_IPSW_SHA1.iter().any(|expected| actual[..] == expected[..]) {
         return Err(invalid(DamagedDownload(
-            "the IPSW does not match the published iPhone3,1 (10A403) checksum",
+            "the IPSW checksum does not match a supported firmware for this project",
         )));
     }
     Ok(())
